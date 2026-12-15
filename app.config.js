@@ -19,10 +19,15 @@ const googleIos = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '').replace(/
 //   com.googleusercontent.apps… iPhone'da Google dönüşü
 const sema = ['cepte', kimlik, ...(googleIos ? [`com.googleusercontent.apps.${googleIos}`] : [])];
 
+// Kendi Expo projen (EAS ile derlemek için): .env içine EXPO_SAHIBI, EXPO_SLUG ve EAS_PROJE_KIMLIGI yaz.
+// Boş bırakırsan uygulama Expo projesine bağlanmadan çalışır.
+const easProje = process.env.EAS_PROJE_KIMLIGI || '';
+
 module.exports = {
   expo: {
     name: 'Cepte',
-    slug: 'cepte',
+    slug: process.env.EXPO_SLUG || 'cepte',
+    ...(process.env.EXPO_SAHIBI ? { owner: process.env.EXPO_SAHIBI } : {}),
     version: '0.1.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
@@ -35,6 +40,7 @@ module.exports = {
         ITSAppUsesNonExemptEncryption: false,
       },
     },
+    ...(easProje ? { extra: { eas: { projectId: easProje } } } : {}),
     android: {
       package: kimlik,
       // Uygulamanın verisi Google yedeğine ve başka cihaza gitmesin.
