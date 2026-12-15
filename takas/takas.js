@@ -1,6 +1,6 @@
 // Cepte takas aracı (isteğe bağlı). Cloudflare Worker olarak çalışır.
 //
-// Neden var: Instagram ve TikTok (ve web'deki Google), giriş kodunu erişim anahtarına çevirirken
+// Neden var: Instagram, TikTok, LinkedIn (ve web'deki Google), giriş kodunu erişim anahtarına çevirirken
 // GİZLİ ANAHTAR (client secret) ister. Gizli anahtar uygulamanın içine konamaz; o yüzden bu küçük
 // aracı UYGULAMAYI YAYINLAYAN KİŞİ kendi hesabında kurar.
 //
@@ -17,13 +17,47 @@
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 //   INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET
 //   TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET
+//   LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET
+//   SINIR               (isteğe bağlı, wrangler.toml [[ratelimits]]) IP başına istek sınırı
+//   UYGULAMA_DONUS      Köprünün telefona geri döneceği uygulama adresi, ör. cepte://baglandi
+//                       (LinkedIn telefona doğrudan dönmez; önce bu aracın /donus adresine gelir.)
+//                       Bu durumda aracın /donus adresini IZINLI_DONUS listesine de ekle.
 
 const PLATFORMLAR = {
   google: { adres: 'https://oauth2.googleapis.com/token', kimlik: 'GOOGLE_CLIENT_ID', gizli: 'GOOGLE_CLIENT_SECRET', kimlikAdi: 'client_id' },
   youtube: { adres: 'https://oauth2.googleapis.com/token', kimlik: 'GOOGLE_CLIENT_ID', gizli: 'GOOGLE_CLIENT_SECRET', kimlikAdi: 'client_id' },
   instagram: { adres: 'https://api.instagram.com/oauth/access_token', kimlik: 'INSTAGRAM_APP_ID', gizli: 'INSTAGRAM_APP_SECRET', kimlikAdi: 'client_id' },
   tiktok: { adres: 'https://open.tiktokapis.com/v2/oauth/token/', kimlik: 'TIKTOK_CLIENT_KEY', gizli: 'TIKTOK_CLIENT_SECRET', kimlikAdi: 'client_key' },
+  linkedin: { adres: 'https://www.linkedin.com/oauth/v2/accessToken', kimlik: 'LINKEDIN_CLIENT_ID', gizli: 'LINKEDIN_CLIENT_SECRET', kimlikAdi: 'client_id' },
 };
+
+/**
+ * Köprü: platformun https dönüşünü telefondaki uygulamaya aktarır. Yalnız kod, durum ve hata geçer;
+ * hedef yayıncının ayarladığı uygulama adresidir, istekten gelen hiçbir adrese yönlendirilmez.
+ */
+const KOPRU_ALANLARI = ['code', 'state', 'error', 'error_description'];
+function kopru(istek, env) {
+  const hedef = env.UYGULAMA_DONUS || '';
+  // Yalnız uygulama şeması (cepte://...). Web adresi olursa araç açık bir yönlendirici olur; çalışmaz.
+  // Beyaz liste biçimi: şema://yol, soru işareti, # ya da boşluk yok; üstüne bilinen tehlikeli şemalar kapalı.
+  if (!/^[a-z][a-z0-9+.-]*:\/\/[A-Za-z0-9._\/-]*$/i.test(hedef) || /^(https?|javascript|vbscript|data|file|blob|about|intent|ftp|ws|wss):/i.test(hedef)) {
+    return new Response(JSON.stringify({ error: 'kopru_kurulmadi' }), { status: 501, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+  // Hedef, yayıncının izinli dönüş listesinde de olmalı: tek bir yanlış ayar köprüyü yönlendiriciye çevirmesin.
+  if (!liste(env.IZINLI_DONUS).includes(hedef)) {
+    return new Response(JSON.stringify({ error: 'kopru_kurulmadi' }), { status: 501, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+  const gelen = new URL(istek.url).searchParams;
+  const giden = new URLSearchParams();
+  for (const k of KOPRU_ALANLARI) {
+    const v = gelen.get(k);
+    if (v && v.length < 2048) giden.set(k, v);
+  }
+  if (!giden.has('code') && !giden.has('error')) {
+    return new Response(JSON.stringify({ error: 'kod_yok' }), { status: 400, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+  return new Response(null, { status: 302, headers: { Location: `${hedef}?${giden}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+}
 
 const EN_BUYUK_GOVDE = 4096;
 
@@ -66,9 +100,16 @@ export default {
   async fetch(istek, env) {
     const { b, izinli } = basliklar(istek, env);
     const yol = new URL(istek.url).pathname;
+    if (istek.method === 'GET' && yol === '/donus') return kopru(istek, env);
     if (istek.method === 'OPTIONS') return new Response(null, { status: izinli ? 204 : 403, headers: b });
     if (istek.method !== 'POST' || yol !== '/takas') return cevap({ error: 'bulunamadi' }, 404, b);
     if (!izinli) return cevap({ error: 'izinsiz_koken' }, 403, b);
+    // İsteğe bağlı istek sınırı (Cloudflare Rate Limiting bağlantısı, ad: SINIR). Bağlıysa aynı IP'den
+    // gelen fazla istek platforma hiç gitmez; böylece sahte kodlarla yayıncının uygulaması kısıtlatılamaz.
+    if (env.SINIR && typeof env.SINIR.limit === 'function') {
+      const { success } = await env.SINIR.limit({ key: istek.headers.get('CF-Connecting-IP') || 'bilinmiyor' });
+      if (!success) return cevap({ error: 'cok_fazla_istek' }, 429, b);
+    }
     if (Number(istek.headers.get('Content-Length') || 0) > EN_BUYUK_GOVDE) return cevap({ error: 'cok_buyuk' }, 413, b);
 
     let ham;

@@ -180,7 +180,7 @@ export type Baglanti = {
   /** WhatsApp numarası. */
   numara?: string;
 };
-export const HESAP_IDLERI = ['google', 'youtube', 'facebook', 'instagram', 'tiktok', 'whatsapp'] as const;
+export const HESAP_IDLERI = ['google', 'youtube', 'facebook', 'instagram', 'tiktok', 'linkedin', 'snapchat', 'discord', 'whatsapp', 'telegram'] as const;
 export type HesapId = (typeof HESAP_IDLERI)[number];
 
 /** Yalnız izinli alanları alır; anahtar gibi başka bir alan gelirse yazılmaz. */

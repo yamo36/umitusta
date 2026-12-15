@@ -21,12 +21,13 @@ Android'de uygulama yedeği kapalıdır (`allowBackup: false`), bilgiler Google 
 
 ## Takas aracı: kime güveniyorsun
 
-Instagram, TikTok ve web'deki Google girişi, yayınlayanın kurduğu takas aracından ([`takas/takas.js`](takas/takas.js)) geçer. Aracın kodu hiçbir şey saklamaz. Ama:
+Instagram, TikTok, LinkedIn ve web'deki Google girişi, yayınlayanın kurduğu takas aracından ([`takas/takas.js`](takas/takas.js)) geçer. Aracın kodu hiçbir şey saklamaz. Ama:
 
 - **Aracı işleten kişi, geçişte giriş kodunu ve platformun verdiği erişim anahtarını görebilir.** Kodu değiştirip kaydetmesine hiçbir şey engel olmaz; sen bunu dışarıdan anlayamazsın.
 - Bu yüzden **yalnız güvendiğin yayıncının uygulamasını kullan.** Hesaplar ekranı, takastan geçen her platformda "Bu bağlantı, uygulamayı yayınlayanın takas aracından geçer" diye yazar.
 - Araç yalnız `IZINLI_DONUS` listesindeki dönüş adreslerini kabul eder, 4096 bayttan büyük isteği okumadan keser ve tanımadığı platform adını reddeder.
 - Aracı kuruyorsan Cloudflare'da bir istek sınırı (Rate Limiting) kuralı ekle; ayrıntı [docs/HESAPLAR.md](docs/HESAPLAR.md).
+- LinkedIn telefona doğrudan dönmez; dönüş aracın `/donus` köprüsünden geçer. Köprü yalnız kodu, durumu ve hatayı, yalnız yayıncının ayarladığı uygulama adresine (`UYGULAMA_DONUS`, ör. `cepte://baglandi`) iletir. Web adresine yönlendirecek şekilde ayarlanırsa çalışmaz, böylece açık bir yönlendiriciye dönüşmez. Kod tek kullanımlıktır; platform PKCE'yi zorluyorsa telefondaki doğrulayıcı olmadan da işe yaramaz. Kod adresin içinde geldiği için Cloudflare'ın istek günlüğü açıksa orada görünür; kurulum belgesi bu günlüğün (Observability) kapatılmasını önerir.
 
 ## Bilinen sınırlar
 
@@ -36,7 +37,8 @@ Instagram, TikTok ve web'deki Google girişi, yayınlayanın kurduğu takas arac
 - **Takas aracı anahtar geri vermez:** Araç platformun verdiği erişim anahtarını uygulamaya iletmez, yalnız "bağlandı" bilgisini ve kimliği döndürür. Çalınmış bir giriş koduyla bu araçtan anahtar alınamaz.
 - **Şifre kısa:** Uygulama şifresi 4 rakam ve tuzlu SHA-256 ile özetleniyor. Cihaz dışına çıkan bir kopya saniyeler içinde kırılır. Koruma cihazın kendi kilidine dayanır.
 - **Saat atlatması:** Telefon saati ileri alınırsa yanlış deneme beklemesi atlatılır.
-- **Bağlantıyı silmek:** "Bağlantıyı sil" yalnız cihazdaki kaydı siler. Platformun verdiği izni kaldırmak için kartın altındaki bağlantı kullanılır.
+- **Bağlantıyı silmek:** "Bağlantıyı sil" yalnız cihazdaki kaydı siler. Platformun verdiği izni kaldırmak için kartta gösterilen bağlantı ya da ayar yolu kullanılır (LinkedIn, Snapchat ve Discord'da adres yerine ayar menüsünün yolu yazar).
+- **Uygulama adresinin kapılması (Android):** `cepte://` gibi özel adresleri Android'de başka bir uygulama da kaydedebilir ve giriş dönüşünü yakalayabilir. Platform PKCE'yi zorluyorsa yakalanan kod işe yaramaz; zorlamıyorsa o kodla takas aracından ad ve kimlik numarası alınabilir (erişim anahtarı alınamaz). Mağazaya çıkacak sürümde Android uygulama bağlantıları (App Links, doğrulanmış https adresi) kullanmak bu riski kapatır.
 - **Ad bilgisi doğrulanmıyor:** `id_token` içindeki ad yalnız Hesaplar ekranında göstermek için okunur, imzası doğrulanmaz. Bu ad bir yetki kararında kullanılmamalı ve karta basılmaz.
 - **Her şeyi sil:** Telefonun şifreli deposu "hepsini listele" bilmez. Uygulama yazdığı her kaydın adını ayrı bir listede tutar ve silerken o listeye, bilinen adlara ve yorum dizinine birlikte bakar. Bir kayıt silinemezse uygulama "Silemedim, bir daha dene" der ve devam etmez.
 

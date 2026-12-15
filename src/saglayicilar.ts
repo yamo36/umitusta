@@ -16,8 +16,12 @@ export type Saglayici = {
   renk: string;
   /** Bağlantıyı platformun kendi sayfasından kaldırma adresi. */
   izinSayfasi?: string;
+  /** Adres yoksa, izni platformdan kaldırmanın yolu (ayar menüsü). */
+  izinYolu?: string;
   /** OAuth yoksa (WhatsApp) yalnız numara saklanır. */
   numara?: boolean;
+  /** OAuth yoksa (Telegram) kullanıcı kendi adını yazar; yalnız o saklanır. */
+  elleAd?: { ornek: string };
   oauth?: {
     clientId: string;
     /** Bazı platformlar `client_id` yerine başka ad ister (TikTok: client_key). */
@@ -31,6 +35,11 @@ export type Saglayici = {
     ekParametre?: Record<string, string>;
     /** Yerel uygulamada özel dönüş adresi (Google iOS/Android istemcileri). */
     yerelDonus?: string;
+    /**
+     * Platform telefona doğrudan dönemiyorsa (yalnız https dönüş kabul eden LinkedIn), telefonda dönüş
+     * takas aracının /donus köprüsünden geçer; köprü yalnız kodu ve durumu uygulamaya iletir.
+     */
+    kopru?: boolean;
   };
   /** Kurulu değilse neden; ekranda gösterilir. */
   eksik?: string;
@@ -44,6 +53,9 @@ const ORTAM = {
   facebook: process.env.EXPO_PUBLIC_FACEBOOK_APP_ID ?? '',
   instagram: process.env.EXPO_PUBLIC_INSTAGRAM_APP_ID ?? '',
   tiktok: process.env.EXPO_PUBLIC_TIKTOK_CLIENT_KEY ?? '',
+  linkedin: process.env.EXPO_PUBLIC_LINKEDIN_CLIENT_ID ?? '',
+  snapchat: process.env.EXPO_PUBLIC_SNAPCHAT_CLIENT_ID ?? '',
+  discord: process.env.EXPO_PUBLIC_DISCORD_CLIENT_ID ?? '',
   takas: process.env.EXPO_PUBLIC_TAKAS_URL ?? '',
   /** Android paket adı; app.config.js'deki CEPTE_KIMLIK ile AYNI olmalı. */
   uygulama: process.env.EXPO_PUBLIC_UYGULAMA_KIMLIGI || 'com.example.cepte',
@@ -102,16 +114,52 @@ const LISTE: Saglayici[] = [
     oauth: { clientId: ORTAM.tiktok, clientIdAdi: 'client_key', yetkiAdresi: 'https://www.tiktok.com/v2/auth/authorize/', anahtarAdresi: 'https://open.tiktokapis.com/v2/oauth/token/', kapsamlar: ['user.info.basic'], kapsamAyraci: ',', takas: true },
   },
   {
+    id: 'linkedin', ad: 'LinkedIn', ne: 'LinkedIn hesabınla giriş. Yalnız adını görür, senin adına paylaşım yapmaz. Adın kartlara yazılmaz.', renk: '#0A66C2',
+    izinYolu: 'LinkedIn → Ayarlar → Veri gizliliği → İzin verilen hizmetler',
+    // LinkedIn gizli anahtar ister ve telefona doğrudan dönmez: takas aracından ve köprüsünden geçer.
+    oauth: { clientId: ORTAM.linkedin, yetkiAdresi: 'https://www.linkedin.com/oauth/v2/authorization', anahtarAdresi: 'https://www.linkedin.com/oauth/v2/accessToken', kapsamlar: ['openid', 'profile'], takas: true, kopru: true },
+  },
+  {
+    id: 'snapchat', ad: 'Snapchat', ne: 'Snapchat hesabınla giriş. Yalnız görünen adını görür; snap göndermez, arkadaşlarını okumaz.', renk: '#E8D200',
+    izinYolu: 'Snapchat → Ayarlar → Bağlı uygulamalar',
+    oauth: { clientId: ORTAM.snapchat, yetkiAdresi: 'https://accounts.snapchat.com/accounts/oauth2/auth', anahtarAdresi: 'https://accounts.snapchat.com/accounts/oauth2/token', kapsamlar: ['https://auth.snapchat.com/oauth2/api/user.display_name'], takas: false },
+  },
+  {
+    id: 'discord', ad: 'Discord', ne: 'Discord hesabınla giriş. Yalnız "bağlı" bilgisini kaydeder; sunucularına girmez, mesaj göndermez.', renk: '#5865F2',
+    izinYolu: 'Discord → Kullanıcı Ayarları → Yetkili Uygulamalar',
+    // Discord, S256 PKCE doğrulayıcısı olan kod değişimini gizli anahtarsız kabul eder.
+    oauth: { clientId: ORTAM.discord, yetkiAdresi: 'https://discord.com/oauth2/authorize', anahtarAdresi: 'https://discord.com/api/oauth2/token', kapsamlar: ['identify'], takas: false },
+  },
+  {
     id: 'whatsapp', ad: 'WhatsApp', ne: 'WhatsApp kişisel hesaplara giriş izni vermez. Numaranı yaz; kartlarının altına yazılır.', renk: '#25D366',
     numara: true,
   },
+  {
+    id: 'telegram', ad: 'Telegram', ne: 'Telegram giriş izni vermez. Kullanıcı adını yaz; kartlarının altına yazılır. Uygulama Telegram’dan mesaj göndermez.', renk: '#229ED9',
+    elleAd: { ornek: 'kullanici_adin' },
+  },
 ];
+
+/**
+ * Platformdan dönen hatayı ekrana uygun hâle getirir. Durum (state) bizim isteğimizle eşleşmiyorsa hiçbir
+ * dış metin gösterilmez (null). Eşleşse bile yalnız kısa hata kodu gösterilir; serbest açıklama metni
+ * (error_description) köprüden dışarıdan sokulabileceği için hiç gösterilmez.
+ */
+export function hataMetni(p: Record<string, string | undefined>, beklenenDurum?: string): string | null {
+  if (!beklenenDurum || p.state !== beklenenDurum) return null;
+  return p.error && /^[a-z_]{1,40}$/.test(p.error) ? p.error : 'bilinmeyen hata';
+}
+
+/** Elle yazılan kullanıcı adını platformun kuralına göre denetler; uymuyorsa null. Kural imza.ts'de tektir. */
+export { adDogrula as elleDogrula } from './imza';
 
 export const SAGLAYICILAR: Saglayici[] = LISTE.map((s): Saglayici => {
   const o = s.oauth;
   if (!o) return s;
   if (!o.clientId) return { ...s, eksik: 'Bu uygulamayı yayınlayan kişi bu platformun kimliğini eklemedi.' };
   if (o.takas && !TAKAS_ADRESI) return { ...s, eksik: 'Bu platform gizli anahtar istiyor; yayınlayanın takas aracını kurması gerekiyor.' };
+  // Web'de anahtar değişimi tarayıcıdan bu platformlara gider; tarayıcı (CORS) ve sayfa güvenlik kuralı engeller.
+  if (WEB && (s.id === 'snapchat' || s.id === 'discord')) return { ...s, eksik: 'Bu platform şimdilik yalnız iPhone ve Android uygulamasında bağlanır.' };
   return s;
 });
 

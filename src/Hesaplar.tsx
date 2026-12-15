@@ -1,12 +1,13 @@
 // Hesaplar paneli. Giriş her zaman platformun kendi sayfasında olur; uygulama şifre görmez.
 // Platformun verdiği erişim anahtarı hiçbir yere yazılmaz: cevaptan yalnız görünen ad çıkarılır, anahtar atılır.
-import { AuthRequest, exchangeCodeAsync, makeRedirectUri, ResponseType } from 'expo-auth-session';
+import { AuthRequest, AuthSessionResult, exchangeCodeAsync, makeRedirectUri, ResponseType } from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { R } from './Kart';
 import { Dugme, titre } from './parca';
 import { Baglanti, HesapId, baglantiSil, baglantiYaz, baglantilariOku } from './kasa';
-import { SAGLAYICILAR, Saglayici, TAKAS_ADRESI, kimlikAdi } from './saglayicilar';
+import { SAGLAYICILAR, Saglayici, TAKAS_ADRESI, elleDogrula, hataMetni, kimlikAdi } from './saglayicilar';
 
 const WEB = Platform.OS === 'web';
 // Web'de dönüş, uygulamanın kendi adresi (alt klasörde yayınlansa da doğru olsun); telefonda cepte://baglandi.
@@ -16,7 +17,8 @@ type Hazir = { istek: AuthRequest; donus: string };
 
 function istekKur(s: Saglayici): Hazir {
   const o = s.oauth!;
-  const donus = o.yerelDonus ?? DONUS;
+  // Köprülü platformda (LinkedIn) telefon dönüşü takas aracının /donus adresinden geçer.
+  const donus = o.kopru && !WEB ? `${TAKAS_ADRESI}/donus` : o.yerelDonus ?? DONUS;
   const ayrac = o.kapsamAyraci ?? ' ';
   const istek = new AuthRequest({
     clientId: o.clientId,
@@ -62,10 +64,11 @@ function Kart({ s, b, hazir, degisti, deneme }: { s: Saglayici; b?: Baglanti; ha
   const [numara, setNumara] = useState('');
   const [kullanici, setKullanici] = useState(b?.kullanici ?? '');
   // Platform kullanıcı adını anahtarsız veremiyor; kartta görünmesini isteyen kendisi yazar.
-  const adSorulur = s.id === 'instagram' || s.id === 'tiktok' || s.id === 'youtube';
+  const adSorulur = ['instagram', 'tiktok', 'youtube', 'linkedin', 'snapchat', 'discord'].includes(s.id);
   const adKaydet = async () => {
-    const temiz = kullanici.trim().replace(/^@+/, '');
-    if (temiz && !/^[\p{L}\p{N}._-]{1,40}$/u.test(temiz)) { setNot('Kullanıcı adında yalnız harf, rakam, nokta, tire ve alt çizgi olsun.'); return; }
+    const yazilan = kullanici.trim().replace(/^@+/, '');
+    const temiz = yazilan ? elleDogrula(s.id, yazilan) : '';
+    if (temiz === null) { setNot('Kullanıcı adında yalnız harf, rakam, nokta, tire ve alt çizgi olsun.'); return; }
     try { await baglantiYaz(s.id, { ...b!, kullanici: temiz || undefined }); setNot(temiz ? 'Kartın altına yazılacak.' : 'Kartta görünmeyecek.'); degisti(); } catch { setNot('Kaydedemedim. Bir daha dene.'); }
   };
   const [mesgul, setMesgul] = useState(false);
@@ -80,16 +83,31 @@ function Kart({ s, b, hazir, degisti, deneme }: { s: Saglayici; b?: Baglanti; ha
       degisti();
       return;
     }
+    if (s.elleAd) {
+      const ad = elleDogrula(s.id, kullanici);
+      if (!ad) { setNot('Telegram kullanıcı adı 5-32 karakter olur; harf, rakam ve alt çizgi içerir.'); return; }
+      try { await baglantiYaz(s.id, { kim: `@${ad}`, kullanici: ad, zaman: Date.now() }); } catch { setNot('Kaydedemedim. Bir daha dene.'); return; }
+      degisti();
+      return;
+    }
     if (!hazir || mesgul) return;
     setMesgul(true); setNot(''); titre();
     try {
       // Web'de pencere yalnız dokunuşun içinde açılabilir; istek önceden hazırlandı.
-      const sonuc = await hazir.istek.promptAsync({ authorizationEndpoint: s.oauth!.yetkiAdresi });
+      let sonuc: AuthSessionResult;
+      if (s.oauth!.kopru && !WEB && hazir.istek.url) {
+        // Platform köprüye döner, köprü uygulamaya; durum (state) denetimini parseReturnUrl yapar.
+        const r = await WebBrowser.openAuthSessionAsync(hazir.istek.url, DONUS);
+        sonuc = r.type === 'success' ? hazir.istek.parseReturnUrl(r.url) : { type: r.type === 'cancel' ? 'cancel' : 'dismiss' };
+      } else {
+        sonuc = await hazir.istek.promptAsync({ authorizationEndpoint: s.oauth!.yetkiAdresi });
+      }
       if (sonuc.type === 'success' && sonuc.params.code) {
         await baglantiYaz(s.id, await bagliBilgisi(s, hazir, sonuc.params.code));
         degisti();
       } else if (sonuc.type === 'error') {
-        setNot(`${s.ad} izin vermedi: ${sonuc.params.error_description ?? sonuc.params.error ?? 'bilinmeyen hata'}`);
+        const neden = hataMetni(sonuc.params, hazir.istek.state);
+        setNot(neden ? `${s.ad} izin vermedi (${neden}).` : 'Giriş yarıda kaldı. Bir daha dene.');
       }
     } catch (e) {
       console.warn(e);
@@ -100,7 +118,7 @@ function Kart({ s, b, hazir, degisti, deneme }: { s: Saglayici; b?: Baglanti; ha
   const kopar = () => {
     if (deneme) { setNot(ONCE_KURULUM); return; }
     const yap = async () => { try { await baglantiSil(s.id); } catch { setNot('Silemedim, bir daha dene.'); return; } degisti(); };
-    const soru = `${s.ad} bağlantısı bu cihazdan silinsin mi? İzni platformdan da kaldırmak için alttaki bağlantıyı kullan.`;
+    const soru = `${s.ad} bağlantısı bu cihazdan silinsin mi?${s.izinSayfasi ? ' İzni platformdan da kaldırmak için alttaki bağlantıyı kullan.' : s.izinYolu ? ` İzni platformdan da kaldırmak için: ${s.izinYolu}.` : ''}`;
     if (WEB) { if (window.confirm(soru)) yap(); } else Alert.alert('Bağlantı silinsin mi?', soru, [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Sil', style: 'destructive', onPress: yap }]);
   };
 
@@ -117,6 +135,7 @@ function Kart({ s, b, hazir, degisti, deneme }: { s: Saglayici; b?: Baglanti; ha
         <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
           <View style={{ flex: 1, minWidth: 140 }}><Dugme ad="Bağlantıyı sil" onPress={kopar} /></View>
           {s.izinSayfasi ? <View style={{ flex: 1, minWidth: 140 }}><Dugme ad="İzni platformdan kaldır" onPress={() => Linking.openURL(s.izinSayfasi!)} /></View> : null}
+          {!s.izinSayfasi && s.izinYolu ? <Text style={[s2.eksik, { width: '100%' }]}>İzni platformdan kaldırmak için: {s.izinYolu}</Text> : null}
           {adSorulur ? (
             <View style={{ width: '100%', gap: 8 }}>
               <TextInput value={kullanici} onChangeText={setKullanici} autoCapitalize="none" autoCorrect={false} maxLength={41} placeholder="Kartta görünecek kullanıcı adın (isteğe bağlı)" placeholderTextColor="#A88F7C" accessibilityLabel={`${s.ad} kullanıcı adın`} style={s2.alan} />
@@ -128,8 +147,9 @@ function Kart({ s, b, hazir, degisti, deneme }: { s: Saglayici; b?: Baglanti; ha
         <Text style={s2.eksik}>{s.eksik}</Text>
       ) : (
         <>
+          {s.elleAd ? <TextInput value={kullanici} onChangeText={setKullanici} autoCapitalize="none" autoCorrect={false} maxLength={33} placeholder={`@${s.elleAd.ornek}`} placeholderTextColor="#A88F7C" accessibilityLabel={`${s.ad} kullanıcı adın`} style={s2.alan} /> : null}
           {s.numara ? <TextInput value={numara} onChangeText={setNumara} keyboardType="phone-pad" placeholder="+90 5xx xxx xx xx" placeholderTextColor="#A88F7C" accessibilityLabel={`${s.ad} numaran`} style={s2.alan} /> : null}
-          <Dugme tur="dolu" ad={mesgul ? 'Bekleniyor' : s.numara ? 'Numaramı kaydet' : `${s.ad} ile bağlan`} kapali={mesgul || (!s.numara && !hazir)} onPress={bagla} />
+          <Dugme tur="dolu" ad={mesgul ? 'Bekleniyor' : s.numara ? 'Numaramı kaydet' : s.elleAd ? 'Kullanıcı adımı kaydet' : `${s.ad} ile bağlan`} kapali={mesgul || (!s.numara && !s.elleAd && !hazir)} onPress={bagla} />
         </>
       )}
       {not ? <Text accessibilityLiveRegion="polite" style={s2.eksik}>{not}</Text> : null}

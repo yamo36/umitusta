@@ -28,7 +28,7 @@ module.exports = {
     name: 'Cepte',
     slug: process.env.EXPO_SLUG || 'cepte',
     ...(process.env.EXPO_SAHIBI ? { owner: process.env.EXPO_SAHIBI } : {}),
-    version: '0.1.0',
+    version: '0.2.0',
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'light',

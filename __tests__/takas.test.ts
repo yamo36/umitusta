@@ -69,3 +69,73 @@ test('boyu başlıkta yazmayan büyük gövdeyi okumadan keser', async () => {
   expect(gonderilen).toBeLessThan(64 * 1024);
   expect(giden).toBeNull();
 });
+
+// ---- LinkedIn ve telefona geri dönüş köprüsü ----
+const ENV_LI = { ...ENV, IZINLI_DONUS: 'https://cepte.ornek.dev/,cepte://baglandi,https://takas.ornek.dev/donus', LINKEDIN_CLIENT_ID: 'LI-ID', LINKEDIN_CLIENT_SECRET: 'LI-GIZLI', UYGULAMA_DONUS: 'cepte://baglandi' };
+
+test('LinkedIn kodu gizli anahtarla çevrilir, anahtar geri verilmez', async () => {
+  global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    giden = { url: String(url), body: String(init?.body) };
+    return new Response(JSON.stringify({ access_token: 'TOKEN', id_token: 'a.b.c' }), { status: 200 });
+  }) as typeof fetch;
+  const r = await takas.fetch(istek(govde({ saglayici: 'linkedin', redirect_uri: 'https://takas.ornek.dev/donus' })), ENV_LI);
+  const c = await r.json();
+  expect(c).toMatchObject({ ok: true, id_token: 'a.b.c' });
+  expect(JSON.stringify(c)).not.toMatch(/TOKEN/);
+  expect(giden?.url).toBe('https://www.linkedin.com/oauth/v2/accessToken');
+  expect(giden?.body).toContain('client_secret=LI-GIZLI');
+});
+
+const donus = (q: string) => new Request(`https://takas.ornek.dev/donus${q}`, { method: 'GET' });
+
+test('köprü yalnız kod, durum ve hatayı uygulamaya geri yollar', async () => {
+  const r = await takas.fetch(donus('?code=KOD&state=DURUM&gizli=x&redirect=https://kotu.ornek'), ENV_LI);
+  expect(r.status).toBe(302);
+  const yer = r.headers.get('Location') ?? '';
+  expect(yer.startsWith('cepte://baglandi?')).toBe(true);
+  const q = new URLSearchParams(yer.split('?')[1]);
+  expect(Object.fromEntries(q)).toEqual({ code: 'KOD', state: 'DURUM' });
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('köprü ayarlanmadıysa hiçbir yere yönlendirmez', async () => {
+  const { UYGULAMA_DONUS, ...eksik } = ENV_LI;
+  const r = await takas.fetch(donus('?code=KOD&state=D'), eksik);
+  expect(r.status).toBe(501);
+  expect(r.headers.get('Location')).toBeNull();
+});
+
+test('köprü uygulama adresi yerine web adresine yönlendirilecek gibi ayarlanırsa çalışmaz', async () => {
+  const r = await takas.fetch(donus('?code=KOD&state=D'), { ...ENV_LI, UYGULAMA_DONUS: 'https://kotu.ornek/x' });
+  expect(r.status).toBe(501);
+});
+
+test('köprü platformun hatasını da iletir, aşırı uzun değeri düşürür', async () => {
+  const r = await takas.fetch(donus(`?error=access_denied&state=D&error_description=${'x'.repeat(3000)}`), ENV_LI);
+  const q = new URLSearchParams((r.headers.get('Location') ?? '').split('?')[1]);
+  expect(Object.fromEntries(q)).toEqual({ error: 'access_denied', state: 'D' });
+});
+
+test('köprü kod ya da hata yoksa yönlendirmez', async () => {
+  const r = await takas.fetch(donus(''), ENV_LI);
+  expect(r.status).toBe(400);
+  expect(r.headers.get('Location')).toBeNull();
+});
+
+test.each(['intent://x#Intent;end', 'javascript:alert(1)', 'HTTPS://kotu.ornek'])('köprü hedefi %s olamaz', async (h) => {
+  const r = await takas.fetch(donus('?code=K&state=D'), { ...ENV_LI, UYGULAMA_DONUS: h });
+  expect(r.status).toBe(501);
+});
+
+test('köprü hedefi izinli dönüş listesinde değilse çalışmaz', async () => {
+  const r = await takas.fetch(donus('?code=K&state=D'), { ...ENV_LI, UYGULAMA_DONUS: 'x-safari-https://kotu.ornek/x' });
+  expect(r.status).toBe(501);
+});
+
+test('istek sınırı bağlıysa aşan istek platforma gitmeden reddedilir', async () => {
+  const SINIR = { limit: jest.fn(async () => ({ success: false })) };
+  const r = await takas.fetch(istek(govde({}), { 'CF-Connecting-IP': '203.0.113.9' }), { ...ENV, SINIR });
+  expect(r.status).toBe(429);
+  expect(SINIR.limit).toHaveBeenCalledWith({ key: '203.0.113.9' });
+  expect(global.fetch).not.toHaveBeenCalled();
+});

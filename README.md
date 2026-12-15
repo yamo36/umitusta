@@ -51,7 +51,13 @@ Ayrıntı için [SECURITY.md](SECURITY.md).
 | Facebook | OIDC + PKCE | Hayır. Meta bu akışı hâlâ "deneme" diye işaretliyor. |
 | Instagram | Instagram Login | Evet, gizli anahtar ister. Yalnız işletme ya da içerik üreticisi hesapları bağlanabilir. |
 | TikTok | Login Kit + PKCE | Evet, gizli anahtar ister. |
+| LinkedIn | OIDC, yalnız `openid profile` | Evet, gizli anahtar ister. Telefona doğrudan dönmediği için dönüş de takas aracının köprüsünden geçer. |
+| Snapchat | Login Kit + PKCE, yalnız görünen ad | Hayır. Şimdilik yalnız iPhone ve Android'de; web'de kapalı. |
+| Discord | OAuth + PKCE, yalnız `identify` | Hayır. Şimdilik yalnız iPhone ve Android'de; web'de kapalı. |
 | WhatsApp | Giriş yok | Kişisel WhatsApp hesapları için resmi giriş sistemi yok. Kullanıcı numarasını yazar. |
+| Telegram | Giriş yok | Kullanıcı adını yazar. |
+
+**Uygulama hiçbir platformdan senin adına mesaj, gönderi ya da snap göndermez.** Numaran ve kullanıcı adların yalnız kartın altına yazılır. Kartı paylaşırken telefonun paylaş menüsü açılır; WhatsApp'ı, Telegram'ı ya da başka bir uygulamayı sen seçer, kendi hesabından sen gönderirsin.
 
 Gizli anahtar isteyen platformlar için [`takas/takas.js`](takas/takas.js) var. Bu, **uygulamayı yayınlayan kişinin kendi kuracağı** küçük bir Cloudflare Worker. Kodu platforma iletir, cevabı geri verir ve kodunda **hiçbir şey saklamaz**. Yine de kod ve anahtar bu araçtan geçer; aracı işleten isterse görebilir. Bu yüzden yalnız güvendiğin yayıncının uygulamasını kullan; Hesaplar ekranı da bunu söyler. Araç kurulmazsa o platformlar "kurulmadı" görünür, uygulamanın geri kalanı çalışır.
 
