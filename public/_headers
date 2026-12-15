@@ -1,0 +1,6 @@
+# Cloudflare Pages ve Netlify bu dosyayı okur: sayfa başka bir sitenin içine gömülemez.
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
