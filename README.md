@@ -98,6 +98,16 @@ docs/TELEFON.md      telefona kurma
 
 Neden böyle yapıldığı, verilen sözler ve sınırları: [docs/SUREC.md](docs/SUREC.md).
 
+## Kullanmadan önce
+
+- **Hizmet değil, kod.** Bu depo olduğu gibi verilir (MIT lisansı, garanti yok). Biz sunucu çalıştırmıyoruz, kimsenin verisini tutmuyoruz, senin kurduğun uygulamayı ya da takas aracını işletmiyoruz.
+- **Platformlarla bağımız yok.** Meta (Facebook, Instagram, WhatsApp), Google (Gmail, YouTube), TikTok ve Apple adları yalnız neye bağlanıldığını anlatmak için geçer. Bu proje onlarla ortak değildir, onlarca onaylanmamıştır. Depoda onların logosu yoktur; sen de ekleme.
+- **Kendi sürümünü yayınlıyorsan her şey senin adına olur.** Kendi uygulama adını, paket kimliğini (`CEPTE_KIMLIK`), Expo projeni, platform uygulama kayıtlarını ve takas aracını kullan. Platformların geliştirici kurallarına, mağaza kurallarına ve gizlilik yasalarına (KVKK, GDPR) uymak, gizlilik metnini yazmak senin sorumluluğundadır.
+- **Kartı paylaşmadan önce oku.** Telefondaki yapay zekâ yanılabilir; karta ne yazıldığından paylaşan kişi sorumludur.
+- **Güvenlik açığı bulursan** herkese açık yazma, [SECURITY.md](SECURITY.md) yolunu kullan.
+
+> *Before you use it:* This is code, not a service. It comes as is (MIT, no warranty); we run no servers and hold no data. It is not affiliated with or endorsed by Meta, Google, TikTok or Apple. If you publish your own build, use your own app name, package id, Expo project, platform app registrations and exchange worker; complying with platform policies, store rules and privacy law is your responsibility.
+
 ## Lisans
 
 MIT. Yazı tipleri (Kaushan Script, Sansita) SIL Open Font License ile gelir.
