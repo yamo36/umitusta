@@ -8,6 +8,8 @@ Expo ile yazıldı. Aynı kod iPhone, Android ve web'de çalışır. Sunucu yokt
 
 > English: *Cepte* ("in your pocket") is an Expo starter for a personal sharing-card app that keeps everything on the device. It has an "about me" onboarding, a PIN lock, an accounts panel using each platform's official OAuth with PKCE, a card maker and an on-device feedback box. No backend. Platforms that require a client secret go through an optional stateless exchange worker you deploy yourself.
 
+**Android'e kur:** [Son sürümü indir (APK)](https://github.com/yamo36/umitusta/releases/latest). iPhone sürümü hazırlanıyor.
+
 ## İçinde ne var
 
 | Ekran | Ne yapar |
